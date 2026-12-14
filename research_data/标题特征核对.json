@@ -1,0 +1,29 @@
+{
+  "available_rows": 69757,
+  "all_six_fields_matching": 69752,
+  "digit_field_matching": 69757,
+  "inconsistent_title_records": [
+    {
+      "note_idx": "1726919",
+      "note_title": "#NAME?"
+    },
+    {
+      "note_idx": "1292346",
+      "note_title": "46352"
+    },
+    {
+      "note_idx": "1201224",
+      "note_title": "45613"
+    },
+    {
+      "note_idx": "1681594",
+      "note_title": "190170"
+    },
+    {
+      "note_idx": "1538191",
+      "note_title": "#NAME?"
+    }
+  ],
+  "delivered_demo_full_prediction_parity": "20/20",
+  "original_emoji_symbol_functions_preserved": true
+}

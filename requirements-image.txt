@@ -1,0 +1,5 @@
+# Optional image extraction components. No complete raw-note predictor yet.
+-r requirements.txt
+opencv-python==4.12.0.88
+rapidocr_onnxruntime==1.4.4
+onnxruntime==1.23.2
