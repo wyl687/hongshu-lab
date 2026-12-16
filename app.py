@@ -70,7 +70,7 @@ def home():
         html('<div class="hero-foot"><span>01 输入标题</span><i>→</i><span>02 上传封面</span><i>→</i><span>03 探索结果</span></div>')
     with visual:
         html(f'<div class="hero-visual"><div class="orbit-label">GOOD CONTENT, MEETS DATA.</div><div class="float-note note-back">{note_art("travel")}<div class="note-caption">周末出逃计划｜去山野里透透气</div></div><div class="float-note note-front">{note_art("food")}<div class="note-caption">早餐认真吃，日子慢慢过。</div><div class="note-meta">生活灵感 <span>♡ 记录每个日常</span></div></div><div class="floating-chip"><span>✦</span><div><b>发现内容的另一面</b><small>标题 × 封面 × 数据</small></div></div><span class="art-label">封面为设计示意 · 非数据集样本</span></div>')
-    html('<div class="scope-band"><div><span class="scope-icon">◎</span><b>40</b><span>内容类别识别范围</span></div><div><span class="scope-icon">▦</span><b>27</b><span>类别支持热度分析</span></div><div><span class="scope-icon">✦</span><b>20</b><span>标题与封面数值特征</span></div><small>新标题 + WEBP 已接通<br>自动提取特征并分析</small></div>')
+    html('<div class="scope-band"><div><span class="scope-icon">◎</span><b>40</b><span>内容类别识别范围</span></div><div><span class="scope-icon">▦</span><b>27</b><span>类别支持热度分析</span></div><div><span class="scope-icon">✦</span><b>20</b><span>标题与封面数值特征</span></div><small>标题 + 封面 + OCR 文字<br>支持 JPG / PNG / WEBP</small></div>')
     section('YOUR CONTENT WORKSPACE', '从灵感到洞察，只需要三步', '把复杂的研究流程，变成一次轻量的内容探索。')
     cols = st.columns(3, gap='medium')
     steps = [('01', '✎', '还原你的内容', '输入笔记标题、上传封面，像发布一篇笔记一样自然。', '标题 + 封面'), ('02', '⌕', '找到内容坐标', '自动识别内容类别，并确认是否在热度分析的支持范围内。', '类别识别 + 范围检查'), ('03', '↗', '读懂分析结果', '查看热门倾向评分与特征概览，理解数据能告诉我们什么。', '倾向评分 + 特征概览')]
@@ -134,6 +134,7 @@ def results():
         import pandas as pd
         st.dataframe(pd.read_csv(inference.RESEARCH / '类别识别指标.csv', encoding='utf-8-sig'), hide_index=True, width='stretch')
         st.caption('训练覆盖 40 类，独立测试覆盖 27 个白名单类。5 折 CV 用于稳定性评估，未做参数搜索。')
+        st.caption('新版主模型使用标题 + 封面 OCR 文字 + 14 个封面数值特征；测试准确率 0.5599，macroF1 0.5652。OCR 原文只用于类别识别。')
         st.caption('来源：03_类别识别器.ipynb 已保存的实际运行输出；未重新训练或重新使用测试集。')
         with st.expander('查看已保存的分类报告与易错分方向'):
             st.text((inference.RESEARCH / '类别识别报告.txt').read_text())
@@ -160,16 +161,16 @@ def about():
     with a:
         with st.container(border=True):
             st.subheader('研究如何工作')
-            st.write('标题 + 封面 → 类别识别 → 检查 27 类白名单 → 热度预测。')
+            st.write('标题 + 封面 OCR 文字 + 14 个封面数值特征 → 类别识别 → 检查 27 类白名单 → 热度预测。')
             st.write('热门标签根据训练集中各类别互动量的第 80 百分位构造；严格高于门槛记为热门，零互动记为普通。')
             st.write('热度模型使用 6 个标题数值特征、14 个封面特征和类别信息。互动量用于造标签，不进入预测特征。')
-            st.write('交付样例、完整特征 CSV，以及新标题配合 WEBP 均已通过原版 predict.py 接通完整流程；新内容可自动提取 20 项特征。')
+            st.write('交付样例、完整特征 CSV，以及新标题配合 JPG、PNG、WEBP 均已通过新版原始 predict.py 接通。新内容可自动提取 20 项数值特征和封面 OCR 原文；图片格式编码按新版交付统一填 0。')
             st.caption('标题算法来自已提供的 extract_title_features.py，字段名称映射到模型要求，数字字段兼容现有训练表的十进制口径；69,752 / 69,757 条记录六项完全一致，剩余 5 条原表标题与已存特征不一致，未修改这些数据。')
     with b:
         html('<div class="boundary-card"><span class="eyebrow">READ THE BOUNDARIES</span><h3>给数据一份恰当的期待。</h3><p>热门倾向评分 ≠ 实际走红概率</p><p>相关特征 ≠ 因果结论</p><p>历史相对热门 ≠ 发布后 7 天热度</p><p>可识别 40 类 ≠ 40 类均已独立验证</p></div>')
     st.subheader('后续接入位置')
-    st.dataframe([{'功能': '样例 / 特征表预测', '状态': '已接通原版入口与主模型'}, {'功能': '真实案例体验', '状态': '20 张原始封面已按 note_idx 对应；音乐样例仍保留曾参与训练的说明'}, {'功能': '特征贡献', '状态': '已从决策树模型读取真实重要性'}, {'功能': '标题特征', '状态': '6 项已接入，并核对训练表口径'}, {'功能': '封面特征', '状态': '基础物理属性、清晰度、人脸与 OCR 均已迁移，WEBP 共 14 项'}, {'功能': '上传新笔记', '状态': '新标题 + WEBP 已可自动提取 20 项并完整预测；其他格式仍缺训练编码'}, {'功能': 'AI 创作助手', '状态': '当前可准备任务说明，AI 服务尚未连接'}, {'功能': '热度评估图表', '状态': '已直接读取正式评估汇总，包含 AUC、召回率、精确率和 F1'}], hide_index=True, width='stretch')
+    st.dataframe([{'功能': '样例 / 特征表预测', '状态': '已整体接入新版交付包；支持封面OCR文字或 cover_text 列'}, {'功能': '真实案例体验', '状态': '20 张原始封面已按 note_idx 对应；音乐样例仍保留曾参与训练的说明'}, {'功能': '特征贡献', '状态': '已从决策树模型读取真实重要性'}, {'功能': '标题特征', '状态': '6 项已接入，并核对训练表口径'}, {'功能': '封面特征', '状态': '14 项数值特征与 OCR 原文已接通；图片格式编码固定为 0'}, {'功能': '上传新笔记', '状态': '支持 JPG、PNG、WEBP，OCR 原文和 4 项统计量取自同一次识别'}, {'功能': 'AI 创作助手', '状态': '当前可准备任务说明，AI 服务尚未连接'}, {'功能': '研究结果', '状态': '热度评估和类别识别成绩均已同步新版保存输出'}], hide_index=True, width='stretch')
 
 
 {'首页概览': home, '笔记预测': predict, '案例体验': cases, '研究结果': results, '项目说明': about}[page]()
-html('<footer><span>红薯研究室 <b>·</b> NOTE INSIGHT LAB</span><span>课程研究演示 / 动态观察建议 v7</span></footer>')
+html('<footer><span>红薯研究室 <b>·</b> NOTE INSIGHT LAB</span><span>课程研究演示 / OCR 原文接入 v8</span></footer>')

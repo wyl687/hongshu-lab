@@ -3,7 +3,9 @@
 三步流程：类别识别 → 查白名单 → 热度预测。
 用法：
     from predict import predict
-    result = predict(note_title="...", features={...})
+    result = predict(note_title="...", features={...}, cover_text="封面OCR文字")
+cover_text 请直接使用封面 OCR 同一次识别出的文字原文（按识别块顺序累加，不加分隔符、不改写），
+降采样长边 800 与训练一致；不传时仅使用标题，保持旧版调用方式不变。
 features 需包含：6 个标题特征 + 14 个封面特征（基线7 + 人脸清晰度3 + OCR4），
 键名与「完整特征表.csv」一致。见 演示样例集.csv。
 不在白名单的类别返回固定提示语，不做热度预测。
@@ -52,9 +54,10 @@ CLASS_COL = _featdef["CLASS_COL"]
 _REQUIRED = list(_HEAT_NUM)
 
 
-def predict(note_title: str, features: dict, threshold: float = 0.5) -> dict:
+def predict(note_title: str, features: dict, threshold: float = 0.5, cover_text: str = "") -> dict:
     """单条推理。features: 数值特征字典（键名同完整特征表）。
 
+    cover_text 为封面 OCR 原文，可选；提供后与标题拼接，共同用于类别识别。
     必填字段缺失时抛 ValueError，避免把漏算的特征当成真实的 0 而给出看似正常的错误结果。
     """
     if not str(note_title or "").strip():
@@ -70,8 +73,10 @@ def predict(note_title: str, features: dict, threshold: float = 0.5) -> dict:
 
     f = {k: (0 if pd.isna(v) else v) for k, v in features.items()}
 
-    # 1) 类别识别：标题 + 15 封面特征
-    cls_row = {"note_title": note_title or ""}
+    # 1) 类别识别：标题+封面OCR文字（TF-IDF） + 14 封面数值特征。
+    # 与 03 训练时的文本拼接口径一致；cover_text 为空时等价于仅标题，向后兼容。
+    cls_text = (str(note_title or "") + " " + str(cover_text or "")).strip()
+    cls_row = {"note_title": cls_text}
     for c in _clf_cov:
         cls_row[c] = float(f.get(c, 0))
     pred_cls = _clf.predict(pd.DataFrame([cls_row]))[0]
@@ -105,6 +110,9 @@ if __name__ == "__main__":
     if demo.exists():
         row = pd.read_csv(demo, encoding="utf-8-sig", dtype=str).iloc[0]
         feats = {c: row[c] for c in _HEAT_NUM}
-        print(predict(row["note_title"], feats))
+        cover_text = row.get("封面OCR文字", row.get("cover_text", ""))
+        if pd.isna(cover_text):
+            cover_text = ""
+        print(predict(row["note_title"], feats, cover_text=cover_text))
     else:
         print("请先生成 演示样例集.csv（阶段五 notebook）")

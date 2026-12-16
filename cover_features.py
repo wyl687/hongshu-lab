@@ -1,6 +1,6 @@
 """Cover features from matching_pipeline.image_worker and notebook 02.
 
-Title feature definitions and unseen image-format codes are not guessed.
+Image-format code is fixed at 0 per the new model delivery contract.
 The original training OCR package version was not recorded in the source.
 """
 from functools import lru_cache
@@ -63,8 +63,7 @@ def encode_baseline(raw):
     mapping = json.loads((Path(__file__).parent / 'research_data/已核对编码.json').read_text())
     encoded = {k: float(raw[k]) for k in ['封面宽度', '封面高度', '封面宽高比', '平均亮度', '平均饱和度']}
     encoded['封面方向_编码'] = mapping['封面方向'][raw['封面方向']]
-    if raw['图片实际格式'] in mapping['图片实际格式']:
-        encoded['图片实际格式_编码'] = mapping['图片实际格式'][raw['图片实际格式']]
+    encoded['图片实际格式_编码'] = 0
     return encoded
 
 
@@ -111,17 +110,19 @@ def text_features(img, ocr, max_side=800):
     result, _ = ocr(simg)
     has_text = 1 if (result and len(result) > 0) else 0
     n_blocks = len(result) if result else 0
-    total_chars, text_area = 0, 0.0
+    total_chars, text_area, all_text = 0, 0.0, ''
     if result:
         for item in result:
+            all_text += item[1]
             total_chars += len(item[1])
             text_area += cv2.contourArea(np.array(item[0], dtype=np.float32))
     sh, sw = simg.shape[:2]
     area_ratio = float(text_area) / (sh * sw) if has_text else 0.0
-    return has_text, round(area_ratio, 4), n_blocks, total_chars
+    return has_text, round(area_ratio, 4), n_blocks, total_chars, all_text
 
 
-def extract(data):
+def extract_with_text(data):
+    """Return numeric features and verbatim block-order text from one OCR pass."""
     import cv2
     try:
         baseline = basic_properties(data)
@@ -133,8 +134,13 @@ def extract(data):
     # Detector input size is mutable; serialize shared resource access.
     with _LOCK:
         detector, ocr, _temp = resources()
-        values = physical(img, detector) + text_features(img, ocr)
+        stats = text_features(img, ocr)
+        values = physical(img, detector) + stats[:4]
     confirmed = {name: int(value) if name in ['是否有人脸', '是否有文字', '文字块数量', '文字总字数'] else float(value) for name, value in zip(FEATURES, values)}
     confirmed.update(encode_baseline(baseline))
-    # Training data only established WEBP=0, never guess PNG/JPEG codes.
-    return confirmed
+    return confirmed, stats[4]
+
+
+def extract(data):
+    """Compatibility entry point for callers needing only numeric features."""
+    return extract_with_text(data)[0]

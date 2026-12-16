@@ -11,6 +11,7 @@ import pandas as pd
 
 BUNDLE = Path(__file__).parent / 'model_bundle'
 RESEARCH = Path(__file__).parent / 'research_data'
+MODEL_VERSION = hashlib.sha256((BUNDLE / 'predict.py').read_bytes() + (BUNDLE / '类别识别器_LR.pkl').read_bytes()).hexdigest()[:12]
 
 
 @lru_cache(maxsize=1)
@@ -27,6 +28,7 @@ def columns():
 
 
 def validate_features(features):
+    features = {**features, '图片实际格式_编码': 0}
     required = columns()
     missing = [c for c in required if c not in features]
     if missing:
@@ -34,7 +36,7 @@ def validate_features(features):
     result = {}
     for key in required:
         try:
-            value = float(features[key])
+            value = 0.0 if key == '图片实际格式_编码' else float(features[key])
         except (TypeError, ValueError):
             raise ValueError(f'「{key}」必须为数值，不能留空。') from None
         if not np.isfinite(value):
@@ -92,14 +94,28 @@ def row_input(row):
     return title, validate_features(row.to_dict() if hasattr(row, 'to_dict') else row)
 
 
-def signature(title, features, source):
-    payload = json.dumps([title, features, source], sort_keys=True, ensure_ascii=False)
+def cover_text_from_row(row):
+    """Support the delivered column and API-style alias; preserve all OCR text."""
+    for key in ['封面OCR文字', 'cover_text']:
+        value = row.get(key)
+        if value is not None and not pd.isna(value) and value != '':
+            if not isinstance(value, str):
+                raise ValueError('封面 OCR 原文必须为文本。')
+            return value
+    return ''
+
+
+def signature(title, features, source, cover_text=''):
+    payload = json.dumps([MODEL_VERSION, title, features, source, cover_text], sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def run(title, features):
+def run(title, features, cover_text=''):
+    if not isinstance(cover_text, str):
+        raise ValueError('封面 OCR 原文必须为文本。')
     valid = validate_features(features)
-    output = engine().predict(note_title=title, features=valid)
+    valid['图片实际格式_编码'] = 0
+    output = engine().predict(note_title=title, features=valid, cover_text=cover_text)
     if output['在白名单']:
         score = output['热门概率']
         if score is None or not np.isfinite(score) or not 0 <= score <= 1:
@@ -107,7 +123,7 @@ def run(title, features):
     return output
 
 
-def classify_cover(title, features):
+def classify_cover(title, features, cover_text=''):
     """Run the delivered category model only; never invent heat features/scores."""
     if not str(title or '').strip():
         raise ValueError('请先输入有效的笔记标题。')
@@ -116,10 +132,12 @@ def classify_cover(title, features):
     absent = [key for key in required if key not in features]
     if absent:
         raise ValueError('类别识别尚缺特征：' + '、'.join(absent))
-    row = {'note_title': title}
+    if not isinstance(cover_text, str):
+        raise ValueError('封面 OCR 原文必须为文本。')
+    row = {'note_title': (str(title or '') + ' ' + cover_text).strip()}
     for key in required:
         try:
-            value = float(features[key])
+            value = 0.0 if key == '图片实际格式_编码' else float(features[key])
         except (TypeError, ValueError):
             raise ValueError(f'「{key}」不是有效数值。') from None
         if not np.isfinite(value):

@@ -1,4 +1,4 @@
-# Optional image extraction components. No complete raw-note predictor yet.
+# Complete local image extraction dependencies for the raw-note predictor.
 -r requirements.txt
 opencv-python==4.12.0.88
 rapidocr_onnxruntime==1.4.4

@@ -10,7 +10,14 @@ import streamlit as st
 import inference
 import title_features
 
-COVER_SCHEMA = 'matching-pillow-v1'
+COVER_SCHEMA = 'matching-pillow-ocr-text-v2'
+
+
+def extract_cover(data):
+    from cover_features import extract_with_text
+    values, text = extract_with_text(data)
+    return {'digest': hashlib.sha256(data).hexdigest(), 'features': values,
+            'cover_text': text, 'schema': COVER_SCHEMA}
 
 
 def render(html, section, suggestions):
@@ -28,6 +35,7 @@ def render(html, section, suggestions):
         return
     row, features, source, image, raw_data = None, None, None, None, None
     cover_values, raw_title_values, decoded_format, demo_cover = None, None, None, None
+    cover_text = ''
     if mode == '交付样例':
         ids = frame['note_idx'].tolist()
         selected = st.selectbox('选择一篇交付样例', ids, key='demo_selector', format_func=lambda idx: f"{idx} · {frame.loc[frame['note_idx'] == idx, 'note_title'].iloc[0]}")
@@ -44,12 +52,12 @@ def render(html, section, suggestions):
             origin = inference.origins().loc[selected]
             st.caption(f'当前样例原类别：{origin["建模类别名称"]}；数据划分：应用集。' + ('该笔记曾用于类别识别器训练，不能作为未见样本验证。' if bool(origin['类别识别器训练中出现过']) else '未出现在类别识别器取数名单中；这是应用演示，不是测试集评估。'))
     elif mode == '特征表导入':
-        file = st.file_uploader('导入建模端输出的特征 CSV', type=['csv'], key='feature_upload', max_upload_size=50, help='需要 note_title 与全部 20 个数值特征；note_idx 可选。单文件最大 50MB。')
-        st.caption('请使用建模端相同方法生成的特征。导入标题与特征绑定，页面不会重算、补零或修改字段。')
+        file = st.file_uploader('导入建模端输出的特征 CSV', type=['csv'], key='feature_upload', max_upload_size=50, help='需要 note_title 与全部 20 个数值特征；可带封面OCR文字或 cover_text 列，note_idx 可选。单文件最大 50MB。')
+        st.caption('标题与特征绑定；封面OCR文字可选，缺少时类别模型仅使用标题文本。图片格式编码按新版交付统一使用 0。')
         with st.expander('查看需要的列与格式'):
-            st.write(['note_title', *inference.columns()])
+            st.write(['note_title', '封面OCR文字（可选，或 cover_text）', *inference.columns()])
             template = frame.iloc[:0].to_csv(index=False).encode('utf-8-sig')
-            st.download_button('下载空白特征表模板', template, '特征表模板.csv', 'text/csv')
+            st.download_button('下载空白特征表模板', template, '特征表模板.csv', 'text/csv', on_click='ignore')
         if file:
             try:
                 imported = inference.read_table(BytesIO(file.getvalue()))
@@ -60,10 +68,11 @@ def render(html, section, suggestions):
             except (ValueError, UnicodeError) as exc:
                 st.error(str(exc))
     else:
-        st.info('标题与封面特征已接通。输入标题并上传 WEBP 后，点击“分析这篇笔记”即可自动提取 20 项特征并预测。PNG/JPEG 的训练格式编码尚未提供，可先读取其余特征。')
+        st.info('输入标题并上传 JPG、PNG 或 WEBP 封面，即可自动提取 20 项数值特征和封面文字。封面文字与标题共同用于识别类别。')
     if row is not None:
         try:
             bound_title, features = inference.row_input(row)
+            cover_text = inference.cover_text_from_row(row)
         except ValueError as exc:
             st.error(str(exc))
             bound_title = str(row['note_title'])
@@ -95,10 +104,8 @@ def render(html, section, suggestions):
                         st.error('这张图片暂时无法读取，请换一张图片。')
                 if st.button('提取封面补充特征　✦', disabled=image is None, key='extract_cover'):
                     try:
-                        from cover_features import extract
                         with st.spinner('正在检测人脸与封面文字…'):
-                            values = extract(raw_data)
-                        st.session_state['cover_extracted'] = {'digest': hashlib.sha256(raw_data).hexdigest(), 'features': values, 'schema': COVER_SCHEMA}
+                            st.session_state['cover_extracted'] = extract_cover(raw_data)
                     except ImportError:
                         st.error('尚未安装图片提取组件，请按使用说明安装 requirements-image.txt。')
                     except Exception as exc:
@@ -106,6 +113,7 @@ def render(html, section, suggestions):
                 extracted = st.session_state.get('cover_extracted')
                 if raw_data and extracted and extracted.get('schema') == COVER_SCHEMA and extracted['digest'] == hashlib.sha256(raw_data).hexdigest():
                     cover_values = extracted['features']
+                    cover_text = extracted['cover_text']
                 if cover_values and raw_title_values:
                     candidate = {**cover_values, **raw_title_values}
                     if all(key in candidate for key in inference.columns()):
@@ -120,12 +128,10 @@ def render(html, section, suggestions):
                     html(f'<div class="subtle-note">✦ {escape(source)}<br>标题与全部特征绑定，使用建模端原值。</div>')
                 else:
                     st.caption('请先选择样例，或导入完整特征表。')
-            can_analyze = bool(raw_title_values) and image is not None and decoded_format == 'WEBP' if mode == '上传新笔记' else features is not None
+            can_analyze = bool(raw_title_values) and image is not None if mode == '上传新笔记' else features is not None
             analyze = st.button('分析这篇笔记　↗', type='primary', width='stretch', disabled=not can_analyze, key='real_predict')
             if mode == '上传新笔记':
-                st.caption('WEBP 已支持完整预测；可选“提取封面补充特征”先查看输入，也可直接点击分析。')
-                if image and decoded_format != 'WEBP':
-                    st.caption(f'当前图片实际格式为 {decoded_format}，未确认对应训练编码，暂不生成评分。')
+                st.caption('支持 JPG、PNG、WEBP；可先提取封面特征查看输入，也可直接点击分析。')
     with right:
         html('<div class="panel-top"><h3>笔记预览</h3><span>CONTENT PREVIEW</span></div>')
         if image:
@@ -142,10 +148,10 @@ def render(html, section, suggestions):
     if analyze and mode == '上传新笔记':
         try:
             if cover_values is None:
-                from cover_features import extract
                 with st.spinner('正在读取封面、检测人脸与文字…'):
-                    cover_values = extract(raw_data)
-                st.session_state['cover_extracted'] = {'digest': hashlib.sha256(raw_data).hexdigest(), 'features': cover_values, 'schema': COVER_SCHEMA}
+                    st.session_state['cover_extracted'] = extract_cover(raw_data)
+                cover_values = st.session_state['cover_extracted']['features']
+                cover_text = st.session_state['cover_extracted']['cover_text']
             features = inference.validate_features({**cover_values, **raw_title_values})
         except ImportError:
             features = None
@@ -166,19 +172,23 @@ def render(html, section, suggestions):
                 st.info(f'已提取 {len(assembled)} / 20 项特征，尚缺：' + '、'.join(missing))
             with st.expander('查看本次自动提取的特征'):
                 st.dataframe([{'特征': k, '值': v} for k, v in assembled.items()], hide_index=True, width='stretch')
-                partial = {'已确认特征': assembled, '图片SHA256': extracted['digest'], '状态': '完整特征' if not missing else '不完整特征，不能直接用于预测', '缺少字段': missing}
-                st.download_button('下载已提取的特征', json.dumps(partial, ensure_ascii=False, indent=2).encode('utf-8'), '笔记输入特征.json', 'application/json')
+                partial = {'已确认特征': assembled, '封面OCR文字': cover_text, '图片SHA256': extracted['digest'], '状态': '完整特征' if not missing else '不完整特征，不能直接用于预测', '缺少字段': missing}
+                st.download_button('下载已提取的特征', json.dumps(partial, ensure_ascii=False, indent=2).encode('utf-8'), '笔记输入特征.json', 'application/json', on_click='ignore')
             st.caption('计算公式与阈值沿用原 Notebook；训练时 OCR / OpenCV 的完整版本及样图未提供，尚不能宣称与历史特征逐图一致。')
     active_features = features if features is not None else cover_values
     if mode == '上传新笔记' and cover_values:
         source = '上传封面 / SHA256=' + hashlib.sha256(raw_data).hexdigest()
-    sig = inference.signature(title, active_features, source) if active_features else None
+    if row is not None or (mode == '上传新笔记' and cover_values is not None):
+        with st.expander('查看用于类别识别的封面文字'):
+            st.text(cover_text if cover_text else '未提供或未识别到封面文字，本次类别识别仅使用标题文本。')
+            st.caption('来自同一次 OCR 的识别块，按返回顺序直接拼接，不添加分隔符、不排序、不去重；OCR 图像长边不超过 800。原文只进入类别识别器，不进入热度模型。')
+    sig = inference.signature(title, active_features, source, cover_text) if active_features else None
     if analyze and features:
         try:
             with st.spinner('识别类别并分析热门倾向…'):
                 model_title = title_features.normalize_title(title) if mode == '上传新笔记' else title
-                output = inference.run(model_title, features)
-            st.session_state['real_result'] = {'signature': sig, 'output': output, 'features': features, 'title': model_title, 'source': source}
+                output = inference.run(model_title, features, cover_text=cover_text)
+            st.session_state['real_result'] = {'signature': sig, 'output': output, 'features': features, 'title': model_title, 'source': source, 'cover_text': cover_text}
         except (ValueError, TypeError) as exc:
             st.session_state.pop('real_result', None)
             st.error(f'未能完成预测：{exc}')
@@ -202,8 +212,10 @@ def render(html, section, suggestions):
         st.info(result['提示'])
     if result:
         st.caption(f'数据来源：{source}。此处是单条模型推理，不是重新进行测试集评估。')
+        st.caption(f'类别识别已接收封面 OCR 原文（{len(stored["cover_text"])} 字符）。' if stored['cover_text'] else '未提供或未识别到封面文字，类别识别仅使用标题文本。')
         report = {'来源': source, '标题': title, '模型使用标题': stored['title'], '识别类别': result['预测类别'], '类别在热度支持范围': result['在白名单'], '本次仅类别识别': bool(category_only), '热门倾向评分': result['热门概率'], '模型判定': label, '提示': result['提示'], '特征': active_features, '说明': '评分未经概率校准，不等于实际走红概率；仅识别类别时不生成热度评分。'}
-        st.download_button('保存本次分析', json.dumps(report, ensure_ascii=False, indent=2).encode('utf-8'), '笔记分析.json', 'application/json')
+        report.update({'封面OCR文字': stored['cover_text'], '模型版本': inference.MODEL_VERSION})
+        st.download_button('保存本次分析', json.dumps(report, ensure_ascii=False, indent=2).encode('utf-8'), '笔记分析.json', 'application/json', on_click='ignore')
     elif stored:
         st.caption('输入已切换，原分析结果已隐藏；请重新分析当前内容。')
     with st.expander('查看实际输入特征与模型支持范围'):
