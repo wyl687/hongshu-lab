@@ -1,3 +1,5 @@
+# Runtime release: OCR-aware model bundle 4f050def94f6 (2026-12-16).
+# Reload the complete app process when changing the paired model delivery.
 streamlit==1.68.0
 Pillow==13.0.0
 scikit-learn==1.7.2
